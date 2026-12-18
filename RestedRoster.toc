@@ -1,0 +1,13 @@
+## Interface: 16001
+## Title: RestedRoster
+## Notes: Rested XP for every character on the account, estimated for the ones you are not playing, in whole levels past the end of the bar (/rested).
+## Author: ParogDev
+## Version: @project-version@
+## SavedVariables: RestedRosterDB
+## X-Game: forever
+## X-Website: https://github.com/ParogDev/RestedRoster
+## X-License: MIT
+## IconTexture: Interface\Icons\Spell_Nature_Sleep
+
+Logic.lua
+Core.lua
