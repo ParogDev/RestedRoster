@@ -6,7 +6,7 @@ RestedRoster = ns
 
 local L = ns.Logic
 
-ns.VERSION = "0.1.1"
+ns.VERSION = "0.1.2"
 
 local function isSecret(v)
 	return issecretvalue ~= nil and issecretvalue(v)
@@ -31,6 +31,12 @@ end
 function ns.initDB(saved)
 	local db = type(saved) == "table" and saved or {}
 	db.chars = type(db.chars) == "table" and db.chars or {}
+	-- 0.1.0 and 0.1.1 keyed records by first name, so every character overwrote the same one: drop those
+	for key in pairs(db.chars) do
+		if type(key) ~= "string" or key:sub(1, 7) ~= "Player-" then
+			db.chars[key] = nil
+		end
+	end
 	db.samples = type(db.samples) == "table" and db.samples or {}
 	db.selftest = db.selftest or {}
 	ns.db = db
@@ -80,13 +86,27 @@ end
 -- ---------------------------------------------------------------------------------------------------------
 -- Reading the client
 -- ---------------------------------------------------------------------------------------------------------
+-- The GUID, not the name: on Forever UnitName returns a first name and a surname apart, and characters that
+-- share a first name would land on one record.
 function ns.charKey()
-	local name = UnitName("player")
-	local realm = GetNormalizedRealmName and GetNormalizedRealmName() or nil
-	if isSecret(name) or isSecret(realm) or type(name) ~= "string" then
+	local guid = UnitGUID("player")
+	if isSecret(guid) or type(guid) ~= "string" or guid:sub(1, 7) ~= "Player-" then
 		return nil
 	end
-	return realm and (name .. "-" .. realm) or name
+	return guid
+end
+
+-- "First Surname" on Forever, the plain name elsewhere; nil when the client will not say.
+function ns.playerName()
+	local name, surname = UnitName("player")
+	if isSecret(name) or isSecret(surname) or type(name) ~= "string" then
+		return nil
+	end
+	if type(surname) == "string" and surname ~= "" then
+		local consts = Constants and Constants.CharacterNameSeparatorConsts
+		return name .. (consts and consts.CHARACTERNAME_SURNAME_SEPARATOR or " ") .. surname
+	end
+	return name
 end
 
 local function atMaxLevel(level)
@@ -145,6 +165,8 @@ function ns.record(why)
 		end
 		return
 	end
+	local last = ns.db.chars[key]
+	rec.name = ns.playerName() or (last and last.name) or nil
 	ns.db.chars[key] = rec
 	ns.status = nil
 	ns.lastRecord = { why = why, at = date("%Y-%m-%d %H:%M:%S"), resting = rec.resting, rested = rec.rested }
@@ -190,8 +212,8 @@ end
 -- ---------------------------------------------------------------------------------------------------------
 -- /rested
 -- ---------------------------------------------------------------------------------------------------------
-local function colorName(key, class)
-	local name = key:match("^([^-]+)") or key
+local function colorName(name, class)
+	name = name or "?"
 	local ok, c = pcall(C_ClassColor.GetClassColor, class or "")
 	if ok and c and c.WrapTextInColorCode then
 		return c:WrapTextInColorCode(name)
@@ -210,7 +232,7 @@ function ns.rosterLines(now)
 	out[1] = "RestedRoster: rested XP (cap 1.5 levels)"
 	for _, r in ipairs(rows) do
 		local rec, e = r.rec, r.est
-		local who = ("%s %d"):format(colorName(r.key, rec.class), rec.level or 0)
+		local who = ("%s %d"):format(colorName(rec.name, rec.class), rec.level or 0)
 		if not e then
 			out[#out + 1] = ("  %s  no XP to gain"):format(who)
 		else
@@ -262,15 +284,17 @@ SlashCmdList.RESTEDROSTER = function(msg)
 	msg = type(msg) == "string" and msg:lower() or ""
 	local cmd, arg = msg:match("^(%S*)%s*(.-)%s*$")
 	if cmd == "forget" and arg ~= "" then
-		local hit
-		for key in pairs(ns.db.chars) do
-			if key:lower() == arg or (key:match("^([^-]+)") or ""):lower() == arg then
-				hit = key
+		local hit, hits = nil, 0
+		for key, rec in pairs(ns.db.chars) do
+			if type(rec.name) == "string" and rec.name:lower():find(arg, 1, true) then
+				hit, hits = key, hits + 1
 			end
 		end
-		if hit then
+		if hits > 1 then
+			print("RestedRoster: more than one character matches " .. arg .. ": give the full name")
+		elseif hit then
+			print("RestedRoster: forgot " .. ns.db.chars[hit].name)
 			ns.db.chars[hit] = nil
-			print("RestedRoster: forgot " .. hit)
 		else
 			print("RestedRoster: no character called " .. arg)
 		end

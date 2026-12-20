@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.2
+
+- Fixed: characters were saved under their first name, so characters sharing one overwrote each other and
+  the roster only ever held the last one played. Records are now kept per character and show the full
+  name. Records from 0.1.0 and 0.1.1 are dropped; each character comes back at its next login.
+
 ## 0.1.1
 
 - Fixed: at logout the client answers 0 XP out of 0, and the addon saved that, so every character you left

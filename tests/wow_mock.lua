@@ -59,8 +59,12 @@ function M.install()
 	_G.issecretvalue = function(v)
 		return v ~= nil and M.secret[v] == true
 	end
+	M.guid, M.surname = "Player-1-ALT", nil
+	_G.UnitGUID = function()
+		return M.guid
+	end
 	_G.UnitName = function()
-		return M.name
+		return M.name, M.surname
 	end
 	_G.GetNormalizedRealmName = function()
 		return M.realm

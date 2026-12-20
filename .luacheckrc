@@ -20,13 +20,13 @@ if ok and type(wow) == "table" then
 else
 	-- CI in this repo runs standalone: every global the addon touches must be here.
 	read_globals = {
-		"CreateFrame", "C_AddOns", "C_Timer", "C_ClassColor", "GetBuildInfo", "WOW_PROJECT_ID", "issecretvalue", "date",
-		"time", "UnitName", "UnitLevel", "UnitXP", "UnitXPMax", "UnitClass", "GetXPExhaustion", "IsResting",
+		"CreateFrame", "C_AddOns", "C_Timer", "UnitGUID", "C_ClassColor", "GetBuildInfo", "WOW_PROJECT_ID", "issecretvalue",
+		"date", "time", "UnitName", "UnitLevel", "UnitXP", "UnitXPMax", "UnitClass", "GetXPExhaustion", "IsResting",
 		"GetNormalizedRealmName", "GetMaxLevelForPlayerExpansion", "IsXPUserDisabled",
 	}
 end
 -- FrameXML globals the generated list doesn't carry (it is built from the C API lists).
-for _, g in ipairs({ "DEFAULT_CHAT_FRAME" }) do
+for _, g in ipairs({ "DEFAULT_CHAT_FRAME", "Constants" }) do
 	read_globals[#read_globals + 1] = g
 end
 
