@@ -20,7 +20,7 @@ if ok and type(wow) == "table" then
 else
 	-- CI in this repo runs standalone: every global the addon touches must be here.
 	read_globals = {
-		"CreateFrame", "C_AddOns", "C_ClassColor", "GetBuildInfo", "WOW_PROJECT_ID", "issecretvalue", "date",
+		"CreateFrame", "C_AddOns", "C_Timer", "C_ClassColor", "GetBuildInfo", "WOW_PROJECT_ID", "issecretvalue", "date",
 		"time", "UnitName", "UnitLevel", "UnitXP", "UnitXPMax", "UnitClass", "GetXPExhaustion", "IsResting",
 		"GetNormalizedRealmName", "GetMaxLevelForPlayerExpansion", "IsXPUserDisabled",
 	}

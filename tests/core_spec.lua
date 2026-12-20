@@ -184,6 +184,46 @@ describe("Core", function()
 		assert.truthy(ns.selftest.snapshot("test").characters == 4)
 	end)
 
+	it("keeps the session's record when logout reads 0 / 0, and stamps the logout time", function()
+		local m = mock.install()
+		m.rested = 2000
+		local ns = mock.loadAddon(".")
+		m.now = m.now + 2 * HOUR
+		m.xp, m.maxXP, m.rested, m.resting = 0, 0, nil, false
+		mock.fire("PLAYER_LOGOUT")
+		local r = ns.db.chars["Alt-Realm"]
+		assert.equal(10000, r.maxXP)
+		assert.equal(2000, r.rested)
+		assert.is_true(r.resting)
+		assert.is_nil(r.noXP)
+		assert.equal(m.now, r.at)
+		assert.truthy(ns.db.selftest.status:find("UnitXPMax returned 0", 1, true))
+	end)
+
+	it("records when leaving the world, before logout", function()
+		local m = mock.install()
+		local ns = mock.loadAddon(".")
+		m.rested = 700
+		mock.fire("PLAYER_LEAVING_WORLD")
+		assert.equal(700, ns.db.chars["Alt-Realm"].rested)
+	end)
+
+	it("prints the roster once at login, unless /rested quiet", function()
+		local m = mock.install()
+		mock.loadAddon(".")
+		assert.equal(0, #m.chat)
+		mock.runTimers()
+		assert.truthy(m.chat[1]:find("rested XP (cap 1.5 levels)", 1, true))
+		assert.truthy(m.chat[2]:find("Alt 20", 1, true))
+
+		m = mock.install()
+		mock.loadAddon(".", { quiet = true })
+		mock.runTimers()
+		assert.equal(0, #m.chat)
+		_G.SlashCmdList.RESTEDROSTER("quiet")
+		assert.truthy(m.chat[1]:find("roster at login is on", 1, true))
+	end)
+
 	it("/rested forget removes a character by name", function()
 		local m = mock.install()
 		local ns = mock.loadAddon(".")

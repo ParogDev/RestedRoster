@@ -89,6 +89,12 @@ function M.install()
 	_G.IsXPUserDisabled = function()
 		return false
 	end
+	M.timers = {}
+	_G.C_Timer = {
+		After = function(_, fn)
+			M.timers[#M.timers + 1] = fn
+		end,
+	}
 	_G.RestedRoster = nil
 	_G.RestedRosterDB = nil
 	return M
@@ -109,6 +115,14 @@ function M.loadAddon(dir, saved)
 	M.fire("PLAYER_ENTERING_WORLD", true, false)
 	M.ns = ns
 	return ns
+end
+
+function M.runTimers()
+	local due = M.timers
+	M.timers = {}
+	for _, fn in ipairs(due) do
+		fn()
+	end
 end
 
 function M.fire(event, ...)

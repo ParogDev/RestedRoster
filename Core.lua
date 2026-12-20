@@ -6,7 +6,7 @@ RestedRoster = ns
 
 local L = ns.Logic
 
-ns.VERSION = "0.1.0"
+ns.VERSION = "0.1.1"
 
 local function isSecret(v)
 	return issecretvalue ~= nil and issecretvalue(v)
@@ -57,6 +57,7 @@ function selftest.snapshot(phase)
 		characters = n,
 		-- why this character was not recorded, when it was not: secret values, no XP to gain, nothing wrong
 		status = ns.status,
+		quiet = ns.db.quiet,
 		lastRecord = ns.lastRecord,
 		secretSkips = ns.secretSkips,
 		rates = {
@@ -119,8 +120,11 @@ function ns.read()
 		class = not isSecret(class) and class or nil,
 		at = time(),
 	}
-	if atMaxLevel(level) or maxXP <= 0 then
+	if atMaxLevel(level) then
 		rec.noXP = true
+	elseif type(xp) ~= "number" or maxXP <= 0 then
+		-- seen at PLAYER_LOGOUT: the client has already dropped the player's XP and answers 0 / 0
+		return nil, "UnitXPMax returned 0 below max level (player data gone, as at logout): kept the last record"
 	end
 	return rec
 end
@@ -134,6 +138,11 @@ function ns.record(why)
 	local rec, reason = ns.read()
 	if not rec then
 		ns.status = reason
+		local last = ns.db.chars[key]
+		if why == "PLAYER_LOGOUT" and last then
+			-- the pool starts growing now, from the last values this session read
+			last.at = time()
+		end
 		return
 	end
 	ns.db.chars[key] = rec
@@ -227,6 +236,27 @@ function ns.rosterLines(now)
 	return out
 end
 
+function ns.printRoster()
+	for _, line in ipairs(ns.rosterLines(time())) do
+		print(line)
+	end
+end
+
+-- The roster once per login, a few seconds in so it lands under the login chatter. /rested quiet turns it off.
+function ns.loginRoster()
+	if ns.db.quiet then
+		return
+	end
+	local function show()
+		guard("loginRoster", ns.printRoster)
+	end
+	if C_Timer and C_Timer.After then
+		C_Timer.After(8, show)
+	else
+		show()
+	end
+end
+
 SLASH_RESTEDROSTER1 = "/rested"
 SlashCmdList.RESTEDROSTER = function(msg)
 	msg = type(msg) == "string" and msg:lower() or ""
@@ -246,12 +276,15 @@ SlashCmdList.RESTEDROSTER = function(msg)
 		end
 		return
 	end
-	guard("record", ns.record, "slash")
-	for _, line in ipairs(ns.rosterLines(time())) do
-		print(line)
+	if cmd == "quiet" then
+		ns.db.quiet = not ns.db.quiet or nil
+		print("RestedRoster: the roster at login is " .. (ns.db.quiet and "off" or "on"))
+		return
 	end
+	guard("record", ns.record, "slash")
+	ns.printRoster()
 	if cmd ~= "" then
-		print("  /rested | /rested forget <name>")
+		print("  /rested | /rested quiet (roster at login on/off) | /rested forget <name>")
 	end
 end
 
@@ -263,6 +296,8 @@ local RECORD_ON = {
 	UPDATE_EXHAUSTION = true,
 	PLAYER_LEVEL_UP = true,
 	PLAYER_XP_UPDATE = true,
+	-- the last moment before a logout at which the client still has the player's XP
+	PLAYER_LEAVING_WORLD = true,
 }
 
 local frame = CreateFrame("Frame")
@@ -292,6 +327,9 @@ frame:SetScript("OnEvent", function(_, event, ...)
 			guard("checkLogin", ns.checkLogin)
 		end
 		guard("record", ns.record, event)
+		if isLogin then
+			ns.loginRoster()
+		end
 	elseif event == "PLAYER_LOGOUT" then
 		guard("record", ns.record, event)
 		guard("snapshot", selftest.snapshot, "logout")
