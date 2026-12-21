@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.0
+
+- A roster window: `/rested` (or the minimap's addon menu) shows a bar per character, filled to its rested
+  pool out of 1.5 levels, with a line at one level, the time until full and where it logged out. It
+  refreshes every 30 seconds while open. The chat list moved to `/rested chat`.
+
 ## 0.1.2
 
 - Fixed: characters were saved under their first name, so characters sharing one overwrote each other and

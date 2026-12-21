@@ -163,7 +163,7 @@ describe("Core", function()
 		assert.is_true(ns.db.chars["Player-1-ALT"].noXP)
 	end)
 
-	it("/rested lists the best rested first, estimated ones with ~", function()
+	it("/rested chat lists the best rested first, estimated ones with ~", function()
 		local m = mock.install()
 		local saved = {
 			chars = {
@@ -191,7 +191,7 @@ describe("Core", function()
 		m.rested = 2000 -- Alt: 0.2 levels, live
 		local ns = mock.loadAddon(".", saved)
 		m.chat = {}
-		_G.SlashCmdList.RESTEDROSTER("")
+		_G.SlashCmdList.RESTEDROSTER("chat")
 		assert.truthy(m.chat[2]:find("High 30  ~1.50 lvl (100%)", 1, true))
 		assert.truthy(m.chat[3]:find("Alt 20  0.20 lvl", 1, true))
 		assert.truthy(m.chat[3]:find("you", 1, true))
@@ -302,6 +302,19 @@ describe("Core", function()
 		assert.truthy(m.chat[#m.chat]:find("forgot Alt", 1, true))
 	end)
 
+	it("/rested with no argument opens the window, not the chat list", function()
+		local m = mock.install()
+		local ns = mock.loadAddon(".")
+		local toggled = 0
+		ns.Window.toggle = function()
+			toggled = toggled + 1
+		end
+		m.chat = {}
+		_G.SlashCmdList.RESTEDROSTER("")
+		assert.equal(1, toggled)
+		assert.equal(0, #m.chat)
+	end)
+
 	it("writes the selftest at logout", function()
 		mock.install()
 		local ns = mock.loadAddon(".")
@@ -311,5 +324,51 @@ describe("Core", function()
 		assert.equal(ns.VERSION, st.version)
 		assert.equal("guess", st.rates.resting.source)
 		assert.near(1, st.rates.resting.bubblesPer8h, 1e-9)
+	end)
+end)
+
+describe("Logic.view (the window's rows)", function()
+	local L
+	before_each(function()
+		mock.install()
+		L = mock.loadAddon(".").Logic
+	end)
+
+	it("fills the bar in levels out of the 1.5 cap", function()
+		local rec = { level = 22, maxXP = 10000, rested = 4100, resting = true, at = 0 }
+		local row = { key = "Alt-Realm", rec = rec, est = L.estimate(rec, 0, {}, true) }
+		local v = L.view(row, 0, "Alt-Realm")
+		assert.equal("Alt", v.name)
+		assert.equal(22, v.level)
+		assert.near(0.41, v.value, 1e-9)
+		assert.equal(1.5, v.max)
+		assert.equal("0.41 lvl  (27%)", v.bar)
+		assert.is_true(v.live)
+		assert.truthy(v.status:find("rested area, you", 1, true))
+	end)
+
+	it("marks an estimate, a full pool and a logout outside", function()
+		local rec = { level = 30, maxXP = 10000, rested = 15000, resting = false, at = 0 }
+		local row = { key = "Far-Realm", rec = rec, est = L.estimate(rec, 3 * 86400, {}) }
+		local v = L.view(row, 3 * 86400, "Alt-Realm")
+		assert.is_true(v.full)
+		assert.is_true(v.estimated)
+		assert.equal("~1.50 lvl  (100%)", v.bar)
+		assert.truthy(v.status:find("^full  ·  "))
+		assert.truthy(v.status:find("outside", 1, true))
+		assert.truthy(v.status:find("3d ago", 1, true))
+	end)
+
+	it("shows nothing to gain at max level", function()
+		local v = L.view({ key = "Max-Realm", rec = { level = 60, noXP = true } }, 0)
+		assert.is_true(v.noXP)
+		assert.equal(0, v.value)
+		assert.equal("no XP to gain", v.bar)
+	end)
+
+	it("names a record by its saved name, else by its key, never by a GUID", function()
+		assert.equal("Ann Smith", L.displayName("Player-1-0A", { name = "Ann Smith" }))
+		assert.equal("Bob", L.displayName("Bob-Realm", {}))
+		assert.equal("?", L.displayName("Player-1-0B", {}))
 	end)
 end)

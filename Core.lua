@@ -6,7 +6,7 @@ RestedRoster = ns
 
 local L = ns.Logic
 
-ns.VERSION = "0.1.2"
+ns.VERSION = "0.2.0"
 
 local function isSecret(v)
 	return issecretvalue ~= nil and issecretvalue(v)
@@ -64,6 +64,8 @@ function selftest.snapshot(phase)
 		-- why this character was not recorded, when it was not: secret values, no XP to gain, nothing wrong
 		status = ns.status,
 		quiet = ns.db.quiet,
+		-- characters drawn at the window's last refresh; nil when it was not opened this session
+		windowRows = ns.Window and ns.Window.shown,
 		lastRecord = ns.lastRecord,
 		secretSkips = ns.secretSkips,
 		rates = {
@@ -314,10 +316,14 @@ SlashCmdList.RESTEDROSTER = function(msg)
 		print("RestedRoster: the roster at login is " .. (ns.db.quiet and "off" or "on"))
 		return
 	end
+	if cmd == "" then
+		ns.Window.toggle()
+		return
+	end
 	guard("record", ns.record, "slash")
 	ns.printRoster()
-	if cmd ~= "" then
-		print("  /rested | /rested quiet (roster at login on/off) | /rested forget <name>")
+	if cmd ~= "chat" then
+		print("  /rested | /rested chat | /rested quiet (roster at login on/off) | /rested forget <name>")
 	end
 end
 

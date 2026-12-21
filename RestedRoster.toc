@@ -8,6 +8,8 @@
 ## X-Website: https://github.com/ParogDev/RestedRoster
 ## X-License: MIT
 ## IconTexture: Interface\Icons\Spell_Nature_Sleep
+## AddonCompartmentFunc: RestedRoster_OnCompartmentClick
 
 Logic.lua
 Core.lua
+Window.lua
