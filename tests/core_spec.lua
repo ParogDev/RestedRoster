@@ -109,7 +109,7 @@ describe("Core", function()
 	it("records the character at login with nil rested as zero", function()
 		local m = mock.install()
 		local ns = mock.loadAddon(".")
-		local r = ns.db.chars["Alt-Realm"]
+		local r = ns.db.chars["Player-1-ALT"]
 		assert.equal(20, r.level)
 		assert.equal(0, r.rested)
 		assert.is_true(r.resting)
@@ -121,14 +121,14 @@ describe("Core", function()
 		local m = mock.install()
 		local saved = {
 			chars = {
-				["Alt-Realm"] = { level = 20, maxXP = 10000, rested = 0, resting = true, at = m.now - 16 * HOUR },
+				["Player-1-ALT"] = { level = 20, maxXP = 10000, rested = 0, resting = true, at = m.now - 16 * HOUR },
 			},
 		}
 		m.rested = 1000
 		local ns = mock.loadAddon(".", saved)
 		assert.near(1000, ns.lastCheck.predicted, 1e-6)
 		assert.equal(1, #ns.db.samples)
-		assert.equal(1000, ns.db.chars["Alt-Realm"].rested)
+		assert.equal(1000, ns.db.chars["Player-1-ALT"].rested)
 		-- right on: nothing printed
 		assert.equal(0, #m.chat)
 	end)
@@ -137,7 +137,7 @@ describe("Core", function()
 		local m = mock.install()
 		local saved = {
 			chars = {
-				["Alt-Realm"] = { level = 20, maxXP = 10000, rested = 0, resting = true, at = m.now - 16 * HOUR },
+				["Player-1-ALT"] = { level = 20, maxXP = 10000, rested = 0, resting = true, at = m.now - 16 * HOUR },
 			},
 		}
 		m.rested = 3000
@@ -151,7 +151,7 @@ describe("Core", function()
 		m.level = 21
 		m.secret[m.level] = true
 		m.fire("PLAYER_XP_UPDATE")
-		assert.equal(20, ns.db.chars["Alt-Realm"].level)
+		assert.equal(20, ns.db.chars["Player-1-ALT"].level)
 		assert.truthy(ns.status:find("secret", 1, true))
 		assert.equal(1, ns.secretSkips)
 	end)
@@ -160,16 +160,32 @@ describe("Core", function()
 		local m = mock.install()
 		m.level = 60
 		local ns = mock.loadAddon(".")
-		assert.is_true(ns.db.chars["Alt-Realm"].noXP)
+		assert.is_true(ns.db.chars["Player-1-ALT"].noXP)
 	end)
 
 	it("/rested lists the best rested first, estimated ones with ~", function()
 		local m = mock.install()
 		local saved = {
 			chars = {
-				["Low-Realm"] = { level = 10, maxXP = 5000, rested = 500, resting = true, at = m.now - HOUR * 2 },
-				["High-Realm"] = { level = 30, maxXP = 20000, rested = 30000, resting = true, at = m.now - HOUR },
-				["Max-Realm"] = { level = 60, maxXP = 0, noXP = true, at = m.now },
+				["Player-1-LOW"] = {
+					name = "Low",
+					level = 10,
+					maxXP = 5000,
+					rested = 500,
+					resting = true,
+					at = m.now - HOUR * 2,
+				},
+				["Player-1-HIGH"] = {
+					name = "High",
+					level = 30,
+					maxXP = 20000,
+					rested = 30000,
+					resting = true,
+					at = m.now - HOUR,
+				},
+				["Player-1-MAX"] = { name = "Max", level = 60, maxXP = 0, noXP = true, at = m.now },
+				-- a record from before 0.1.2, keyed by first name: dropped
+				["Agent-"] = { level = 21, maxXP = 0, noXP = true, at = m.now },
 			},
 		}
 		m.rested = 2000 -- Alt: 0.2 levels, live
@@ -184,12 +200,106 @@ describe("Core", function()
 		assert.truthy(ns.selftest.snapshot("test").characters == 4)
 	end)
 
+	it("keeps the session's record when logout reads 0 / 0, and stamps the logout time", function()
+		local m = mock.install()
+		m.rested = 2000
+		local ns = mock.loadAddon(".")
+		m.now = m.now + 2 * HOUR
+		m.xp, m.maxXP, m.rested, m.resting = 0, 0, nil, false
+		mock.fire("PLAYER_LOGOUT")
+		local r = ns.db.chars["Player-1-ALT"]
+		assert.equal(10000, r.maxXP)
+		assert.equal(2000, r.rested)
+		assert.is_true(r.resting)
+		assert.is_nil(r.noXP)
+		assert.equal(m.now, r.at)
+		assert.truthy(ns.db.selftest.status:find("UnitXPMax returned 0", 1, true))
+	end)
+
+	it("keeps characters that share a first name apart, and shows the surname", function()
+		local m = mock.install()
+		m.name, m.surname, m.guid = "Agent", "Smith", "Player-1-SMITH"
+		local saved = {
+			chars = {
+				["Player-1-JONES"] = {
+					name = "Agent Jones",
+					level = 21,
+					maxXP = 8000,
+					rested = 0,
+					resting = true,
+					at = m.now - HOUR,
+				},
+			},
+		}
+		local ns = mock.loadAddon(".", saved)
+		assert.equal("Agent Smith", ns.db.chars["Player-1-SMITH"].name)
+		assert.equal(21, ns.db.chars["Player-1-JONES"].level)
+		mock.runTimers()
+		local all = table.concat(m.chat, "\n")
+		assert.truthy(all:find("Agent Smith 20", 1, true))
+		assert.truthy(all:find("Agent Jones 21", 1, true))
+	end)
+
+	it("leaves an older record's time alone when no read of this session succeeded", function()
+		local m = mock.install()
+		local old = m.now - 5 * HOUR
+		local saved = {
+			chars = {
+				["Player-1-ALT"] = { name = "Alt", level = 20, maxXP = 10000, rested = 100, resting = true, at = old },
+			},
+		}
+		m.xp, m.maxXP = 0, 0
+		local ns = mock.loadAddon(".", saved)
+		mock.fire("PLAYER_LOGOUT")
+		assert.equal(old, ns.db.chars["Player-1-ALT"].at)
+	end)
+
+	it("/rested forget takes the full name over a longer name that contains it", function()
+		local m = mock.install()
+		local saved = {
+			chars = {
+				["Player-1-ANN"] = { name = "Agent Ann", level = 20, maxXP = 10000, rested = 0, at = m.now },
+				["Player-1-ANNA"] = { name = "Agent Anna", level = 20, maxXP = 10000, rested = 0, at = m.now },
+			},
+		}
+		local ns = mock.loadAddon(".", saved)
+		_G.SlashCmdList.RESTEDROSTER("forget agent an")
+		assert.truthy(m.chat[#m.chat]:find("more than one character", 1, true))
+		_G.SlashCmdList.RESTEDROSTER("forget agent ann")
+		assert.is_nil(ns.db.chars["Player-1-ANN"])
+		assert.is_table(ns.db.chars["Player-1-ANNA"])
+	end)
+
+	it("records when leaving the world, before logout", function()
+		local m = mock.install()
+		local ns = mock.loadAddon(".")
+		m.rested = 700
+		mock.fire("PLAYER_LEAVING_WORLD")
+		assert.equal(700, ns.db.chars["Player-1-ALT"].rested)
+	end)
+
+	it("prints the roster once at login, unless /rested quiet", function()
+		local m = mock.install()
+		mock.loadAddon(".")
+		assert.equal(0, #m.chat)
+		mock.runTimers()
+		assert.truthy(m.chat[1]:find("rested XP (cap 1.5 levels)", 1, true))
+		assert.truthy(m.chat[2]:find("Alt 20", 1, true))
+
+		m = mock.install()
+		mock.loadAddon(".", { quiet = true })
+		mock.runTimers()
+		assert.equal(0, #m.chat)
+		_G.SlashCmdList.RESTEDROSTER("quiet")
+		assert.truthy(m.chat[1]:find("roster at login is on", 1, true))
+	end)
+
 	it("/rested forget removes a character by name", function()
 		local m = mock.install()
 		local ns = mock.loadAddon(".")
 		_G.SlashCmdList.RESTEDROSTER("forget alt")
-		assert.is_nil(ns.db.chars["Alt-Realm"])
-		assert.truthy(m.chat[#m.chat]:find("forgot Alt-Realm", 1, true))
+		assert.is_nil(ns.db.chars["Player-1-ALT"])
+		assert.truthy(m.chat[#m.chat]:find("forgot Alt", 1, true))
 	end)
 
 	it("writes the selftest at logout", function()

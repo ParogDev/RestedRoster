@@ -9,7 +9,8 @@ since. It shows the result in levels, so a pool larger than one level is visible
 
 ## Use
 
-`/rested` prints the roster, best rested first:
+The roster prints in chat a few seconds after each login (`/rested quiet` turns that off and on). `/rested`
+prints it again, best rested first:
 
 ```
 RestedRoster: rested XP (cap 1.5 levels)

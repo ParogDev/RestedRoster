@@ -6,7 +6,7 @@ RestedRoster = ns
 
 local L = ns.Logic
 
-ns.VERSION = "0.1.0"
+ns.VERSION = "0.1.2"
 
 local function isSecret(v)
 	return issecretvalue ~= nil and issecretvalue(v)
@@ -31,6 +31,12 @@ end
 function ns.initDB(saved)
 	local db = type(saved) == "table" and saved or {}
 	db.chars = type(db.chars) == "table" and db.chars or {}
+	-- 0.1.0 and 0.1.1 keyed records by first name, so every character overwrote the same one: drop those
+	for key in pairs(db.chars) do
+		if type(key) ~= "string" or key:sub(1, 7) ~= "Player-" then
+			db.chars[key] = nil
+		end
+	end
 	db.samples = type(db.samples) == "table" and db.samples or {}
 	db.selftest = db.selftest or {}
 	ns.db = db
@@ -57,6 +63,7 @@ function selftest.snapshot(phase)
 		characters = n,
 		-- why this character was not recorded, when it was not: secret values, no XP to gain, nothing wrong
 		status = ns.status,
+		quiet = ns.db.quiet,
 		lastRecord = ns.lastRecord,
 		secretSkips = ns.secretSkips,
 		rates = {
@@ -79,13 +86,27 @@ end
 -- ---------------------------------------------------------------------------------------------------------
 -- Reading the client
 -- ---------------------------------------------------------------------------------------------------------
+-- The GUID, not the name: on Forever UnitName returns a first name and a surname apart, and characters that
+-- share a first name would land on one record.
 function ns.charKey()
-	local name = UnitName("player")
-	local realm = GetNormalizedRealmName and GetNormalizedRealmName() or nil
-	if isSecret(name) or isSecret(realm) or type(name) ~= "string" then
+	local guid = UnitGUID("player")
+	if isSecret(guid) or type(guid) ~= "string" or guid:sub(1, 7) ~= "Player-" then
 		return nil
 	end
-	return realm and (name .. "-" .. realm) or name
+	return guid
+end
+
+-- "First Surname" on Forever, the plain name elsewhere; nil when the client will not say.
+function ns.playerName()
+	local name, surname = UnitName("player")
+	if isSecret(name) or isSecret(surname) or type(name) ~= "string" then
+		return nil
+	end
+	if type(surname) == "string" and surname ~= "" then
+		local consts = Constants and Constants.CharacterNameSeparatorConsts
+		return name .. (consts and consts.CHARACTERNAME_SURNAME_SEPARATOR or " ") .. surname
+	end
+	return name
 end
 
 local function atMaxLevel(level)
@@ -119,8 +140,11 @@ function ns.read()
 		class = not isSecret(class) and class or nil,
 		at = time(),
 	}
-	if atMaxLevel(level) or maxXP <= 0 then
+	if atMaxLevel(level) then
 		rec.noXP = true
+	elseif type(xp) ~= "number" or maxXP <= 0 then
+		-- seen at PLAYER_LOGOUT: the client has already dropped the player's XP and answers 0 / 0
+		return nil, "UnitXPMax returned 0 below max level (player data gone, as at logout): kept the last record"
 	end
 	return rec
 end
@@ -134,9 +158,18 @@ function ns.record(why)
 	local rec, reason = ns.read()
 	if not rec then
 		ns.status = reason
+		local last = ns.db.chars[key]
+		if why == "PLAYER_LOGOUT" and last and ns.recordedKey == key then
+			-- the pool starts growing now, from the last values this session read. A record no read of
+			-- this session refreshed keeps its own time: its values are from then.
+			last.at = time()
+		end
 		return
 	end
+	local last = ns.db.chars[key]
+	rec.name = ns.playerName() or (last and last.name) or nil
 	ns.db.chars[key] = rec
+	ns.recordedKey = key
 	ns.status = nil
 	ns.lastRecord = { why = why, at = date("%Y-%m-%d %H:%M:%S"), resting = rec.resting, rested = rec.rested }
 end
@@ -181,8 +214,8 @@ end
 -- ---------------------------------------------------------------------------------------------------------
 -- /rested
 -- ---------------------------------------------------------------------------------------------------------
-local function colorName(key, class)
-	local name = key:match("^([^-]+)") or key
+local function colorName(name, class)
+	name = name or "?"
 	local ok, c = pcall(C_ClassColor.GetClassColor, class or "")
 	if ok and c and c.WrapTextInColorCode then
 		return c:WrapTextInColorCode(name)
@@ -201,7 +234,7 @@ function ns.rosterLines(now)
 	out[1] = "RestedRoster: rested XP (cap 1.5 levels)"
 	for _, r in ipairs(rows) do
 		local rec, e = r.rec, r.est
-		local who = ("%s %d"):format(colorName(r.key, rec.class), rec.level or 0)
+		local who = ("%s %d"):format(colorName(rec.name, rec.class), rec.level or 0)
 		if not e then
 			out[#out + 1] = ("  %s  no XP to gain"):format(who)
 		else
@@ -227,31 +260,64 @@ function ns.rosterLines(now)
 	return out
 end
 
+function ns.printRoster()
+	for _, line in ipairs(ns.rosterLines(time())) do
+		print(line)
+	end
+end
+
+-- The roster once per login, a few seconds in so it lands under the login chatter. /rested quiet turns it off.
+function ns.loginRoster()
+	if ns.db.quiet then
+		return
+	end
+	local function show()
+		guard("loginRoster", ns.printRoster)
+	end
+	if C_Timer and C_Timer.After then
+		C_Timer.After(8, show)
+	else
+		show()
+	end
+end
+
 SLASH_RESTEDROSTER1 = "/rested"
 SlashCmdList.RESTEDROSTER = function(msg)
 	msg = type(msg) == "string" and msg:lower() or ""
 	local cmd, arg = msg:match("^(%S*)%s*(.-)%s*$")
 	if cmd == "forget" and arg ~= "" then
-		local hit
-		for key in pairs(ns.db.chars) do
-			if key:lower() == arg or (key:match("^([^-]+)") or ""):lower() == arg then
-				hit = key
+		-- the full name wins; a part of a name counts only when no full name matches
+		local hit, hits, exact = nil, 0, nil
+		for key, rec in pairs(ns.db.chars) do
+			local name = type(rec.name) == "string" and rec.name:lower() or nil
+			if name == arg then
+				exact = key
+			elseif name and name:find(arg, 1, true) then
+				hit, hits = key, hits + 1
 			end
 		end
-		if hit then
+		if exact then
+			hit, hits = exact, 1
+		end
+		if hits > 1 then
+			print("RestedRoster: more than one character matches " .. arg .. ": give the full name")
+		elseif hit then
+			print("RestedRoster: forgot " .. ns.db.chars[hit].name)
 			ns.db.chars[hit] = nil
-			print("RestedRoster: forgot " .. hit)
 		else
 			print("RestedRoster: no character called " .. arg)
 		end
 		return
 	end
-	guard("record", ns.record, "slash")
-	for _, line in ipairs(ns.rosterLines(time())) do
-		print(line)
+	if cmd == "quiet" then
+		ns.db.quiet = not ns.db.quiet or nil
+		print("RestedRoster: the roster at login is " .. (ns.db.quiet and "off" or "on"))
+		return
 	end
+	guard("record", ns.record, "slash")
+	ns.printRoster()
 	if cmd ~= "" then
-		print("  /rested | /rested forget <name>")
+		print("  /rested | /rested quiet (roster at login on/off) | /rested forget <name>")
 	end
 end
 
@@ -263,6 +329,8 @@ local RECORD_ON = {
 	UPDATE_EXHAUSTION = true,
 	PLAYER_LEVEL_UP = true,
 	PLAYER_XP_UPDATE = true,
+	-- the last moment before a logout at which the client still has the player's XP
+	PLAYER_LEAVING_WORLD = true,
 }
 
 local frame = CreateFrame("Frame")
@@ -292,6 +360,9 @@ frame:SetScript("OnEvent", function(_, event, ...)
 			guard("checkLogin", ns.checkLogin)
 		end
 		guard("record", ns.record, event)
+		if isLogin then
+			ns.loginRoster()
+		end
 	elseif event == "PLAYER_LOGOUT" then
 		guard("record", ns.record, event)
 		guard("snapshot", selftest.snapshot, "logout")

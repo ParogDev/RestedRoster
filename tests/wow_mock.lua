@@ -59,8 +59,12 @@ function M.install()
 	_G.issecretvalue = function(v)
 		return v ~= nil and M.secret[v] == true
 	end
+	M.guid, M.surname = "Player-1-ALT", nil
+	_G.UnitGUID = function()
+		return M.guid
+	end
 	_G.UnitName = function()
-		return M.name
+		return M.name, M.surname
 	end
 	_G.GetNormalizedRealmName = function()
 		return M.realm
@@ -89,6 +93,12 @@ function M.install()
 	_G.IsXPUserDisabled = function()
 		return false
 	end
+	M.timers = {}
+	_G.C_Timer = {
+		After = function(_, fn)
+			M.timers[#M.timers + 1] = fn
+		end,
+	}
 	_G.RestedRoster = nil
 	_G.RestedRosterDB = nil
 	return M
@@ -109,6 +119,14 @@ function M.loadAddon(dir, saved)
 	M.fire("PLAYER_ENTERING_WORLD", true, false)
 	M.ns = ns
 	return ns
+end
+
+function M.runTimers()
+	local due = M.timers
+	M.timers = {}
+	for _, fn in ipairs(due) do
+		fn()
+	end
 end
 
 function M.fire(event, ...)
