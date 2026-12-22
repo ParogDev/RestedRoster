@@ -159,8 +159,9 @@ function ns.record(why)
 	if not rec then
 		ns.status = reason
 		local last = ns.db.chars[key]
-		if why == "PLAYER_LOGOUT" and last then
-			-- the pool starts growing now, from the last values this session read
+		if why == "PLAYER_LOGOUT" and last and ns.recordedKey == key then
+			-- the pool starts growing now, from the last values this session read. A record no read of
+			-- this session refreshed keeps its own time: its values are from then.
 			last.at = time()
 		end
 		return
@@ -168,6 +169,7 @@ function ns.record(why)
 	local last = ns.db.chars[key]
 	rec.name = ns.playerName() or (last and last.name) or nil
 	ns.db.chars[key] = rec
+	ns.recordedKey = key
 	ns.status = nil
 	ns.lastRecord = { why = why, at = date("%Y-%m-%d %H:%M:%S"), resting = rec.resting, rested = rec.rested }
 end
@@ -284,11 +286,18 @@ SlashCmdList.RESTEDROSTER = function(msg)
 	msg = type(msg) == "string" and msg:lower() or ""
 	local cmd, arg = msg:match("^(%S*)%s*(.-)%s*$")
 	if cmd == "forget" and arg ~= "" then
-		local hit, hits = nil, 0
+		-- the full name wins; a part of a name counts only when no full name matches
+		local hit, hits, exact = nil, 0, nil
 		for key, rec in pairs(ns.db.chars) do
-			if type(rec.name) == "string" and rec.name:lower():find(arg, 1, true) then
+			local name = type(rec.name) == "string" and rec.name:lower() or nil
+			if name == arg then
+				exact = key
+			elseif name and name:find(arg, 1, true) then
 				hit, hits = key, hits + 1
 			end
+		end
+		if exact then
+			hit, hits = exact, 1
 		end
 		if hits > 1 then
 			print("RestedRoster: more than one character matches " .. arg .. ": give the full name")

@@ -240,6 +240,36 @@ describe("Core", function()
 		assert.truthy(all:find("Agent Jones 21", 1, true))
 	end)
 
+	it("leaves an older record's time alone when no read of this session succeeded", function()
+		local m = mock.install()
+		local old = m.now - 5 * HOUR
+		local saved = {
+			chars = {
+				["Player-1-ALT"] = { name = "Alt", level = 20, maxXP = 10000, rested = 100, resting = true, at = old },
+			},
+		}
+		m.xp, m.maxXP = 0, 0
+		local ns = mock.loadAddon(".", saved)
+		mock.fire("PLAYER_LOGOUT")
+		assert.equal(old, ns.db.chars["Player-1-ALT"].at)
+	end)
+
+	it("/rested forget takes the full name over a longer name that contains it", function()
+		local m = mock.install()
+		local saved = {
+			chars = {
+				["Player-1-ANN"] = { name = "Agent Ann", level = 20, maxXP = 10000, rested = 0, at = m.now },
+				["Player-1-ANNA"] = { name = "Agent Anna", level = 20, maxXP = 10000, rested = 0, at = m.now },
+			},
+		}
+		local ns = mock.loadAddon(".", saved)
+		_G.SlashCmdList.RESTEDROSTER("forget agent an")
+		assert.truthy(m.chat[#m.chat]:find("more than one character", 1, true))
+		_G.SlashCmdList.RESTEDROSTER("forget agent ann")
+		assert.is_nil(ns.db.chars["Player-1-ANN"])
+		assert.is_table(ns.db.chars["Player-1-ANNA"])
+	end)
+
 	it("records when leaving the world, before logout", function()
 		local m = mock.install()
 		local ns = mock.loadAddon(".")
