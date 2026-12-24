@@ -108,7 +108,7 @@ end
 -- way the client does.
 function M.loadAddon(dir, saved)
 	local ns = {}
-	for _, f in ipairs({ "Logic.lua", "Core.lua" }) do
+	for _, f in ipairs({ "Logic.lua", "Core.lua", "Window.lua" }) do
 		local chunk, err = loadfile(dir .. "/" .. f)
 		assert(chunk, err)
 		chunk("RestedRoster", ns)

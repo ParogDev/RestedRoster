@@ -9,8 +9,13 @@ since. It shows the result in levels, so a pool larger than one level is visible
 
 ## Use
 
-The roster prints in chat a few seconds after each login (`/rested quiet` turns that off and on). `/rested`
-prints it again, best rested first:
+`/rested`, or RestedRoster in the minimap's addon menu, opens the roster window: one bar per character,
+best rested first. The bar holds the full 1.5 levels of rested XP, and the line on it marks one level. It
+turns green once the pool is full. A paler bar is an estimate, and your current character is highlighted.
+Drag the window by its title. Escape closes it.
+
+The roster also prints in chat a few seconds after each login (`/rested quiet` turns that off and on).
+`/rested chat` prints it again:
 
 ```
 RestedRoster: rested XP (cap 1.5 levels)

@@ -22,7 +22,7 @@ else
 	read_globals = {
 		"CreateFrame", "C_AddOns", "C_Timer", "UnitGUID", "C_ClassColor", "GetBuildInfo", "WOW_PROJECT_ID", "issecretvalue",
 		"date", "time", "UnitName", "UnitLevel", "UnitXP", "UnitXPMax", "UnitClass", "GetXPExhaustion", "IsResting",
-		"GetNormalizedRealmName", "GetMaxLevelForPlayerExpansion", "IsXPUserDisabled",
+		"GetNormalizedRealmName", "GetMaxLevelForPlayerExpansion", "IsXPUserDisabled", "UIParent", "tinsert",
 	}
 end
 -- FrameXML globals the generated list doesn't carry (it is built from the C API lists).
@@ -30,7 +30,10 @@ for _, g in ipairs({ "DEFAULT_CHAT_FRAME", "Constants" }) do
 	read_globals[#read_globals + 1] = g
 end
 
-globals = { "RestedRoster", "RestedRosterDB", "SLASH_RESTEDROSTER1", "SlashCmdList" }
+globals = {
+	"RestedRoster", "RestedRosterDB", "SLASH_RESTEDROSTER1", "SlashCmdList", "UISpecialFrames",
+	"RestedRoster_OnCompartmentClick",
+}
 
 files["tests/"] = { std = "+busted", globals = { "RestedRoster", "RestedRosterDB", "_G" } }
 exclude_files = { ".luacheckrc", ".release/" }

@@ -163,4 +163,45 @@ function L.sorted(chars, now, samples, liveKey)
 	return rows
 end
 
+-- A record's display name: the saved name when there is one, else the part of a "Name-Realm" key before the
+-- dash. A key that is a GUID ("Player-...") says nothing a player reads.
+function L.displayName(key, rec)
+	if type(rec) == "table" and type(rec.name) == "string" and rec.name ~= "" then
+		return rec.name
+	end
+	if type(key) ~= "string" or key:sub(1, 7) == "Player-" then
+		return "?"
+	end
+	return key:match("^([^-]+)") or key
+end
+
+-- One roster row as the window draws it: the bar's value out of L.CAP levels and the words beside it.
+function L.view(row, now, liveKey)
+	local rec, e = row.rec, row.est
+	local v = {
+		key = row.key,
+		name = L.displayName(row.key, rec),
+		level = rec.level or 0,
+		class = rec.class,
+		live = row.key == liveKey,
+		max = L.CAP,
+	}
+	if not e then
+		v.value, v.noXP = 0, true
+		v.bar = "no XP to gain"
+		v.status = ""
+		return v
+	end
+	v.value = e.levels
+	v.full = e.capped
+	v.estimated = e.estimated
+	v.resting = rec.resting == true
+	v.bar = ("%s%.2f lvl  (%d%%)"):format(e.estimated and "~" or "", e.levels, math.floor(e.pct * 100 + 0.5))
+	local full = e.capped and "full" or ("full in " .. L.duration(e.fullIn))
+	local seen = v.live and "you" or (L.duration(now - (rec.at or now)) .. " ago")
+	local where = v.resting and "rested area" or "|cffff9020outside|r"
+	v.status = ("%s  ·  %s, %s"):format(full, where, seen)
+	return v
+end
+
 return L
